@@ -90,7 +90,7 @@ const EXAMPLES: Array<{
 ];
 
 const BTN_PRIMARY =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-navy/90 disabled:opacity-50 dark:bg-brand-turquoise dark:text-brand-navy";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-navy/90 disabled:opacity-50 dark:bg-brand-turquoise dark:text-slate-950 dark:hover:bg-brand-turquoise/90";
 const CARD =
   "rounded-2xl border border-slate-200 bg-white/80 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/60";
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -117,11 +117,13 @@ export function OdevApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, grade, subject }),
       });
-      const data = await r.json();
-      if (!r.ok) setError(data.error ?? "Bilinmeyen hata.");
-      else setResult(data as Result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Ağ hatası.");
+      // Gateway errors (timeouts etc.) come back as HTML, not JSON.
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data) {
+        setError(data?.error ?? "Sunucu yanıt vermedi. Lütfen biraz sonra tekrar dene.");
+      } else setResult(data as Result);
+    } catch {
+      setError("Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.");
     } finally {
       setLoading(false);
     }
@@ -182,6 +184,8 @@ export function OdevApp() {
             <textarea
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              maxLength={2000}
+              aria-label="Ödev sorusu"
               placeholder="Örn: Bir sayının 3 katı ile 12'nin toplamı 30'a eşittir. Sayı kaçtır?"
               className="block h-36 w-full resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm leading-relaxed shadow-inner outline-none focus:border-brand-turquoise focus:ring-2 focus:ring-brand-turquoise/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
@@ -333,9 +337,9 @@ export function OdevApp() {
                 Bu soruda geçen kavramlar
               </h3>
               <div className="flex flex-wrap gap-1.5">
-                {result.concepts.map((c) => (
+                {result.concepts.map((c, i) => (
                   <span
-                    key={c}
+                    key={i}
                     className="rounded-full border border-brand-turquoise/30 bg-brand-turquoise/10 px-2.5 py-1 text-xs font-medium text-brand-turquoise"
                   >
                     {c}

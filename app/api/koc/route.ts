@@ -1,5 +1,5 @@
 import "server-only";
-import { generateObject } from "ai";
+import { generateObject, generateText } from "ai";
 import { groq } from "@ai-sdk/groq";
 import { z } from "zod";
 import { rateLimit } from "@/lib/rate-limit";
@@ -98,9 +98,42 @@ export async function POST(req: Request) {
     });
     return json(object);
   } catch (err) {
-    console.error("[odev] failed:", err);
-    return json({ error: "Rehberlik üretilemedi." }, 502);
+    console.error("[odev] structured output failed:", err);
   }
+
+  // Structured output can be rejected by the model; retry once as plain JSON text.
+  try {
+    const { text } = await generateText({
+      model: groq("openai/gpt-oss-120b"),
+      system,
+      prompt: `${prompt}\n\nYalnızca şu alanlara sahip tek bir JSON nesnesi döndür, başka hiçbir şey yazma:\n${JSON_SHAPE}`,
+      temperature: 0.3,
+      maxOutputTokens: 4000,
+      providerOptions: { groq: { reasoningEffort: "low" } },
+    });
+    return json(parseLooseResult(text));
+  } catch (err) {
+    console.error("[odev] failed:", err);
+    return json(
+      { error: "Rehberlik üretilemedi. Lütfen biraz sonra tekrar dene." },
+      502,
+    );
+  }
+}
+
+const JSON_SHAPE = `{"understanding":"...","clarifyingQuestions":["...","..."],"hints":[{"step":1,"question":"...","why":"..."},{"step":2,"question":"...","why":"..."},{"step":3,"question":"...","why":"..."}],"concepts":["..."],"encouragement":"..."}`;
+
+// Parses the text reply, trimming over-long lists instead of rejecting them.
+function parseLooseResult(text: string): z.infer<typeof Res> {
+  const raw = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  for (const [key, max] of [
+    ["clarifyingQuestions", 4],
+    ["hints", 6],
+    ["concepts", 5],
+  ] as const) {
+    if (Array.isArray(raw[key])) raw[key] = raw[key].slice(0, max);
+  }
+  return Res.parse(raw);
 }
 
 function json(b: unknown, status = 200) {
